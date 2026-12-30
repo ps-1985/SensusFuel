@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runs build/pkg/SensusFuelService.exe, the very file for the unit, in an ARM emulator, and lets it fetch the prices from the
-real E-Control in Vienna: its own TLS, its own certificate check, over this PC's network.
+real E-Control in Vienna, or with "milan" from the Italian ministry: its own TLS, its own certificate check, over this PC's network.
 
   python tests/emulate.py          needs: pip install unicorn pefile, build.py package, the internet
 
@@ -241,7 +241,7 @@ def run(t):
     return moved
 
 
-WHERE, NAME = (48.2, 16.37), "Vienna"
+WHERE, NAME = ((45.46, 9.19), "Milan") if "milan" in sys.argv else ((48.2, 16.37), "Vienna")
 results = []
 def check(name, ok, detail=""): results.append(ok); print("%s  %s%s" % ("ok  " if ok else "FAIL", name, "" if ok else "  -> %s" % str(detail)[:700]), flush=True)
 

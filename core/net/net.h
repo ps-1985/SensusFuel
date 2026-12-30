@@ -19,6 +19,7 @@ typedef struct {
   u32 *skip, skip_max;                                /* with count: how much of what comes is to be passed over (servers that send
                                                        * everything all the same); more than skip_max is not done */
   const char *header;                                 /* one more line for the request, a key for example; not sent on after a redirect */
+  const char *body;                                   /* not 0: it is a POST with this JSON; not sent on after a redirect */
   u32 status;                                         /* out: the server's last HTTP status, 0 if it never answered */
 } st_sink;
 int http_load_roots(const char *pem_path);            /* number of trusted roots, <=0 on failure */

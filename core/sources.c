@@ -12,6 +12,7 @@
 const source OSM = { "osm", "OpenStreetMap", "", 0, "overpass-api.de", "", "OpenStreetMap contributors (ODbL)", 0, 1, 43200 };
 static const source PRICED[] = {
   { "fr", "Prix des carburants", "FR", 0, "data.economie.gouv.fr", "EUR", "Prix des carburants en France, data.economie.gouv.fr (Licence Ouverte)", 0, 1, 900 },
+  { "it", "Osservaprezzi", "IT", 0, "carburanti.mise.gov.it", "EUR", "Osservaprezzi carburanti, MIMIT", 0, 1, 1800 },
   { "at", "E-Control", "AT", 0, "api.e-control.at", "EUR", "Spritpreisrechner, E-Control", 0, 0, 900 },
   { "de", "Tankerkoenig", "DE", 0, "creativecommons.tankerkoenig.de", "EUR", "Tankerkoenig.de, MTS-K (CC BY 4.0)", "de", 0, 600 },
   { "wa", "FuelWatch", "AU", "Western Australia", "www.fuelwatch.wa.gov.au", "AUD", "FuelWatch, Government of Western Australia", 0, 1, 7200 },
@@ -22,6 +23,7 @@ static const source PRICED[] = {
 const source *source_for(const char *cc, const char *region)
 {
   u32 i;
+  if (st_eq(cc, "VA") || st_eq(cc, "SM")) cc = "IT";      /* in the middle of Rome the nearest place is Vatican City */
   for (i = 0; i < sizeof PRICED / sizeof PRICED[0]; i++)
     if (st_eq(PRICED[i].cc, cc) && (!PRICED[i].region || st_eq(PRICED[i].region, region))) return &PRICED[i];
   return 0;
@@ -133,6 +135,112 @@ static int france(const source *s, int diesel, u32 radius_km, stations *out, cha
     }
     js_free(&a); sb_free(&b);
   }
+  return 0;
+}
+
+/* ---- Italy: the ministry's own search, which has to be asked with a POST and never looks farther than 10 km ----------- */
+
+/* What the brands call their fuels. 2: better petrol (98 to 102), or premium diesel; 1: the ordinary one; 0: another fuel.
+ * HVO is left out: not every diesel car may have it. */
+static int italian(const char *name, int diesel)
+{
+  static const char *const DIESEL[] = { "blue diesel", "blu diesel", "supreme diesel", "hi-q diesel", "excellium diesel", "diesel shell v power", "v-power diesel", "dieselmax", "s-diesel", "gp diesel",
+                                        "gasolio speciale", "gasolio premium", "gasolio oro", "gasolio plus", "gasolio ecoplus", "gasolio prestazionale", "gasolio energy" };
+  static const char *const PETROL[] = { "benzina ", "blue super", "hiq perform", "v-power", "verde speciale", "f101", "f-101" };
+  char low[48];
+  u32 i;
+  for (i = 0; name[i] && i + 1 < sizeof low; i++) low[i] = st_lower(name[i]);
+  low[i] = 0;
+  if (st_eq(low, diesel ? "gasolio" : "benzina")) return 1;
+  if (st_find(low, "hvo") || (!diesel && st_find(low, "diesel"))) return 0;
+  if (diesel) { for (i = 0; i < sizeof DIESEL / sizeof DIESEL[0]; i++) if (st_starts(low, DIESEL[i])) return 2; }
+  else for (i = 0; i < sizeof PETROL / sizeof PETROL[0]; i++) if (st_starts(low, PETROL[i])) return 2;
+  return 0;
+}
+
+static u32 lowest(const station *s) { return !s->p95 || (s->p98 && s->p98 < s->p95) ? s->p98 : s->p95; }
+
+/* Rome has more than 600 within 10 km. When the list is full, the dearest one that is not near goes, not the farthest:
+ * so neither the nearest nor the cheapest is lost. An old price counts as dear. "far" has the metres to each. */
+static void put_cheap(stations *l, const station *s, int *far, u32 now)
+{
+  u32 i, worst = STATIONS_MAX, most = 0, v;
+  int d = geo_metres(l->lat, l->lon, s->lat, s->lon, 0, 0);
+  if (l->n < STATIONS_MAX) { i = l->n; if (put(l, s) && l->n > i) far[i] = d; return; }
+  for (i = 0; i < l->n; i++) if (l->s[i].id == s->id) return;
+  for (i = 0; i <= l->n; i++) {
+    const station *t = i < l->n ? &l->s[i] : s;
+    int m = i < l->n ? far[i] : d;
+    if (m < 5000) continue;
+    v = lowest(t) + (now > t->w95 && now - t->w95 > STALE_S ? 100000u : 0);
+    if (v >= most) { most = v; worst = i; }
+  }
+  if (worst < l->n) { l->s[worst] = *s; far[worst] = d; }      /* else it is the new one itself */
+}
+
+/* Some stations report 1.000 or a slip of the finger. In the whole country (2026-12-30) those were below 0.6 of what is usual
+ * and the lowest real ones above 0.7: what is below two thirds of the middle price counts as not known. */
+static void drop_slips(stations *l)
+{
+  static u32 v[STATIONS_MAX];
+  u32 i, j, n = 0, least;
+  for (i = 0; i < l->n; i++) {
+    u32 p = lowest(&l->s[i]);
+    for (j = n++; j && p < v[j - 1]; j--) v[j] = v[j - 1];
+    v[j] = p;
+  }
+  if (n < 3) return;
+  least = v[n / 2] * 2 / 3;
+  for (i = 0; i < n; i++) { if (l->s[i].p95 < least) l->s[i].p95 = 0; if (l->s[i].p98 < least) l->s[i].p98 = 0; }
+}
+
+static int italy(const source *s, int diesel, u32 radius_km, stations *out, char *err, u32 errcap)
+{
+  /* Within 25 km: around the middle, and around six places 17.3 km from it. That is all within 20 km and most of the rest.
+   * Hundredths of a degree at 42 degrees north; Italy is from 35 to 47, which changes little. */
+  static const signed char NORTH[7] = { 0, 16, 8, -8, -16, -8, 8 }, EAST[7] = { 0, 0, 18, 18, 0, -18, -18 };
+  static int far[STATIONS_MAX];
+  const u32 now = pl_unix();
+  u32 k;
+  for (k = 0; k < (radius_km > 10 ? 7u : 1u); k++) {
+    st_buf q, b;
+    js_arena a;
+    js_node *o = 0, *r, *f;
+    int rc;
+    sb_init(&q);
+    sb_str(&q, "{\"points\":[{\"lat\":"); coord(&q, out->lat + NORTH[k] * 10000); sb_str(&q, ",\"lng\":"); coord(&q, out->lon + EAST[k] * 10000); sb_str(&q, "}],\"radius\":10}"); sb_add(&q, "", 1);
+    rc = q.failed ? -1 : fuel_post(s->host, "/ospzApi/search/zone", q.p, &b, err, errcap);
+    sb_free(&q);
+    if (rc) return -1;
+    if (!(o = js_parse(b.p, b.len, &a))) { st_copy(err, errcap, "The answer was not complete."); sb_free(&b); return -1; }
+    if (!js_bool(o, "success", 0)) { st_copy(err, errcap, "The price service could not answer."); js_free(&a); sb_free(&b); return -1; }
+    for (r = list_of(js_get(o, "results")); r; r = r->next) {
+      station t;
+      int self[3] = { 0, 0, 0 }, kind;
+      js_node *g = js_get(r, "location");
+      const char *brand = js_str(r, "brand", ""), *name = js_str(r, "name", "");
+      memset(&t, 0, sizeof t);
+      t.id = js_num(r, "id", 0);
+      t.lat = micro(js_real(g, "lat", 999)); t.lon = micro(js_real(g, "lng", 999));
+      for (f = list_of(js_get(r, "fuels")); f; f = f->next) {      /* each fuel up to twice: self-service and served */
+        u32 price = milli(js_real(f, "price", 0)), *to;
+        if (!price || !(kind = italian(js_str(f, "name", ""), diesel))) continue;
+        to = kind == 2 ? &t.p98 : &t.p95;
+        if (!*to || price < *to || (price == *to && js_bool(f, "isSelf", 0))) { *to = price; self[kind] = js_bool(f, "isSelf", 0); }
+      }
+      if (!t.p95 && !t.p98) continue;
+      t.w95 = t.w98 = iso_time(js_str(r, "insertDate", ""));
+      t.premium = PREMIUM_YES;
+      if (!brand[0] || st_eq(brand, "PompeBianche")) { brand = name; name = ""; }      /* "white pumps": without a brand */
+      st_copy(t.name, sizeof t.name, brand[0] ? brand : "Fuel station");
+      /* the search leaves the address out. Which of the two ways the price is for matters more: served costs up to 30 cents more */
+      if (!t.p98 || !t.p95 || self[1] == self[2]) st_copy(t.addr, sizeof t.addr, self[t.p95 ? 1 : 2] ? "Self-service" : "Served");
+      if (name[0]) { if (t.addr[0]) st_cat(t.addr, sizeof t.addr, ", "); st_cat(t.addr, sizeof t.addr, name); }      /* last, as the screen cuts long ones off */
+      put_cheap(out, &t, far, now);
+    }
+    js_free(&a); sb_free(&b);
+  }
+  drop_slips(out);
   return 0;
 }
 
@@ -369,6 +477,7 @@ int source_fetch(const source *s, const char *key, int look, int north_america, 
   out->n = 0;
   if (s == &OSM) return world(s, look, north_america, out, err, errcap);
   if (st_eq(s->id, "fr")) return france(s, diesel, radius_km, out, err, errcap);
+  if (st_eq(s->id, "it")) return italy(s, diesel, radius_km, out, err, errcap);
   if (st_eq(s->id, "at")) return austria(s, diesel, out, err, errcap);
   if (st_eq(s->id, "de")) return germany(s, key, diesel, out, err, errcap);
   if (st_eq(s->id, "wa")) return west_australia(s, diesel, out, err, errcap);

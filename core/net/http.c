@@ -1,6 +1,6 @@
 /* http.c - a small HTTPS client on BearSSL.
  *
- * GET only, HTTP/1.1 with "Connection: close", follows redirects, understands
+ * GET, and POST of a short JSON text; HTTP/1.1 with "Connection: close", follows redirects, understands
  * Content-Length and chunked bodies, and hands the body to a sink as it
  * arrives so a package never has to fit in memory. Server certificates are
  * checked against the roots in cacert.pem (shipped next to the service) and
@@ -277,13 +277,15 @@ static int one_request(const url_t *u, st_sink *sink, char *location, u32 loccap
   r.buf = pl_alloc(8192);
   line = pl_alloc(LINE_CAP);
   sb_init(&req);
-  sb_str(&req, "GET "); sb_str(&req, u->path);        /* sb_fmt is for short texts */
+  sb_str(&req, sink->body ? "POST " : "GET "); sb_str(&req, u->path);        /* sb_fmt is for short texts */
   sb_fmt(&req, " HTTP/1.1\r\nHost: %s", u->host);
   if (u->port != (u->tls ? 443 : 80)) sb_fmt(&req, ":%u", (u32)u->port);
   sb_str(&req, "\r\nUser-Agent: sensus-fuel/0.1\r\nAccept: */*\r\nAccept-Encoding: identity\r\nConnection: close\r\n");
   if (sink->count) sb_fmt(&req, "Range: bytes=%u-%u\r\n", sink->from, sink->from + sink->count - 1);
   if (sink->header) { sb_str(&req, sink->header); sb_str(&req, "\r\n"); }
+  if (sink->body) sb_fmt(&req, "Content-Type: application/json\r\nContent-Length: %u\r\n", st_len(sink->body));
   sb_str(&req, "\r\n");
+  if (sink->body) sb_str(&req, sink->body);
   if (!r.buf || !line || req.failed) { st_copy(err, errcap, "Out of memory."); goto out; }
   if (conn_write(&c, req.p, req.len)) { conn_fail(&c, err, errcap); goto out; }
 
@@ -380,6 +382,7 @@ static int get(get_t *g, const char *url, st_sink *sink, char *err, u32 errcap)
       g_dead[g_ndead++].port = g->u.port;
     }
     if (rc <= 0) return rc;
+    sink->body = 0;                                   /* where it is, is only for that server too */
     sink->header = 0;                                 /* a key is only for the server it was meant for */
     http_resolve(g->cur, g->loc, g->next, sizeof g->next);
     st_copy(g->cur, sizeof g->cur, g->next);

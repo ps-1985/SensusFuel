@@ -156,6 +156,40 @@ def vienna():
 
 
 @test
+def italy_():
+    B, G = "Benzina", "Gasolio"
+    rows = [(1, "Esso", "Rossi", 45.4650, 9.1900, [(B, 2.049, False), (B, 1.839, True), (G, 2.3, False), (G, 2.099, True), ("Supreme Diesel", 2.299, True), ("GPL", 0.7, False)], 3600),
+            (2, "PompeBianche", "Bianchi", 45.4700, 9.2000, [(B, 1.779, False), ("HVO", 1.5, True), ("Metano", 1.4, False)], 3600),
+            (3, "Agip Eni", "Verdi", 45.4750, 9.2100, [("Blue Super", 1.999, True), ("Blue Diesel", 2.05, True), ("HVOlution", 1.6, True), ("Diesel HVO", 1.6, True)], 3600),
+            (4, "Q8", "Vecchio", 45.4660, 9.1950, [(B, 1.5, True), (G, 1.6, True)], 30 * 86400),
+            (6, "Tamoil", "Sbaglio", 45.4800, 9.2200, [(B, 1.0, True)], 3600),
+            (5, "IP", "Lontano", 45.4642, 9.4100, [(B, 1.700, True)], 3600)]
+    f, u = start({IT: italy(rows)}, "milan, italy"); g = u.stations(); by = {i["name"]: i for i in g["items"]}
+    check("Italy has prices, in euro", g["priced"] and g["currency"] == "EUR" and IT in f.hosts() and OSM not in f.hosts(), g)
+    check("the lower of self-service and served, and which it is", by["Esso"]["price"] == 1839 and by["Esso"]["addr"] == "Self-service, Rossi" and by["Bianchi"]["price"] == 1779 and by["Bianchi"]["addr"] == "Served", g["items"])
+    check("cheapest and nearest, not the one with an old price", marked(g, "cheapest")["name"] == "Bianchi" and marked(g, "nearest")["name"] == "Esso", g["items"])
+    check("a price that cannot be is not shown", by["Tamoil"]["price"] == 0 and not by["Tamoil"]["cheapest"], by["Tamoil"])
+    sent = f.asked[-1][1]; check("the position is rounded, one question for 10 km", len(f.asked) == 1 and all(round(v, 2) == v for v in sent["points"][0].values()), f.asked)
+    u.post("set", key="grade", value="98"); g = u.stations(lambda g: [i["name"] for i in g["items"]] == ["Agip Eni"]); check("98 only", [(i["name"], i["price"], i["grade"]) for i in g["items"]] == [("Agip Eni", 1999, 98)] and not g["no98"], g["items"])
+    u.post("set", key="grade", value="diesel"); g = u.stations(lambda g: g["loaded"] and g["diesel"])
+    check("diesel: ordinary or premium, never HVO, gas or petrol", sorted((i["name"], i["price"], i["grade"]) for i in g["items"]) == [("Agip Eni", 2050, 2), ("Esso", 2099, 1), ("Q8", 1600, 1)], g["items"])
+    u.post("set", key="grade", value="95"); u.stations(lambda g: g["loaded"] and not g["diesel"]); n = len(f.asked); u.post("set", key="radius", value="25")
+    g = u.stations(lambda g: marked(g, "cheapest")["name"] == "IP"); check("25 km: seven questions, and one 17 km away is found", marked(g, "cheapest")["name"] == "IP" and len(f.asked) == n + 7, (len(f.asked) - n, g["items"]))
+    u.kill(); f.status[IT] = 500; u.start(); g = u.stations(); check("the list outlives a restart", g["priced"] and marked(g, "cheapest")["name"] == "IP", g); u.end()
+
+
+@test
+def rome():
+    many = [(i, "Esso", "N%d" % i, 41.90 + 0.08 * (i / 600), 12.49, [("Benzina", 1.9 + (i % 50) / 1000, True)], 3600) for i in range(1, 601)]
+    many[570] = (571, "Q8", "Best", *many[570][3:5], [("Benzina", 1.7, True)], 3600)
+    many[590] = (591, "Q8", "Old", *many[590][3:5], [("Benzina", 1.5, True)], 40 * 86400)
+    f, u = start({IT: italy(many)}, "vatican city"); g = u.stations()
+    check("in the Vatican too, and the cheapest is kept when there are more than fit", g["priced"] and marked(g, "cheapest")["addr"] == "Self-service, Best" and marked(g, "cheapest")["price"] == 1700, marked(g, "cheapest"))
+    check("and the nearest", marked(g, "nearest")["name"] == "Esso" and marked(g, "nearest")["m"] == min(i["m"] for i in g["items"]), marked(g, "nearest"))
+    f.answer[IT] = {"success": False}; u.post("refresh"); s = u.until(lambda s: s["error"]); check("no success: the old list stays", "could not answer" in s["error"] and u.get("stations")["priced"], s); u.end()
+
+
+@test
 def world():
     f, u = start({OSM: osm(BRISBANE)}, "brisbane")
     g = u.stations(); names = [i["name"] for i in g["items"]]

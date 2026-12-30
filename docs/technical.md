@@ -11,6 +11,7 @@ The start-up, HMI, network and position code is that of Weather for Sensus; its 
 * `core/fuel.c`: when to ask, the keys, and `fuel_stations_json`, the only place that decides what is the cheapest and the nearest.
 * Asked again when the source's time is up (`fresh`), after 5 km, or when a setting needs it, and only while somebody looks. When a source of prices fails and there is no older list, the map is asked.
 * France gives 100 stations for a question and Paris has more, so it is asked three times: by distance, by the price of 95, by the price of 98. For diesel twice.
+* Italy: `POST /ospzApi/search/zone`, which takes one point and at most 10 km whatever is asked for. The names of the fuels are the brands' own; `italian()` sorts them. Rome has more than fit in the list, so `put_cheap` drops dear ones instead of far ones.
 * Petrol and diesel are never in one list: changing between them asks the source again. In a diesel list `p95` is ordinary and `p98` premium diesel. Western Australia has a feed for each (4 and 11), and many stations are only in the second.
 * Queensland and South Australia: `FuelId` 5 is taken for premium 95 and 8 for premium 98, 3 for diesel and 14 for premium diesel, prices are tenths of a cent, 9999 is "none". This is from memory of how others use it and **has to be checked with a real token** (`/Subscriber/GetCountryFuelTypes?countryId=21`).
 * `core/platform/posix.c` is only for tests and the preview on Linux and macOS.

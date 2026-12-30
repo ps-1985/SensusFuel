@@ -4,7 +4,7 @@
 
 | Part | By | Licence |
 |---|---|---|
-| Stations and prices (fetched while running, not in the package) | Prix des carburants (France), E-Control, Tankerkönig, FuelWatch WA, Fuel Prices QLD, SA Fuel Pricing; [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors | each under its own terms; OpenStreetMap: ODbL |
+| Stations and prices (fetched while running, not in the package) | Prix des carburants (France), Osservaprezzi carburanti (MIMIT, Italy), E-Control, Tankerkönig, FuelWatch WA, Fuel Prices QLD, SA Fuel Pricing; [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors | each under its own terms; OpenStreetMap: ODbL |
 | most of the project | [Weather for Sensus](https://github.com/aaayd/SensusWeather) by aaayd | PolyForm Noncommercial 1.0.0, as this project |
 | `content/places.tsv` | [GeoNames](https://www.geonames.org/), a selection put into another form by `tools/make-places.py` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `qml/icons/` | Google's [Material Icons](https://github.com/google/material-design-icons) | Apache 2.0, `licenses/material-icons.txt` |

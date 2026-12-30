@@ -9,7 +9,6 @@
 #define SHOWN_MS 10000u                               /* the screen asks at least every few seconds */
 #define ANSWER_MAX (3u << 20)
 #define MOVED_M 5000                                  /* so far from where it was asked for, the stations are asked for anew */
-#define STALE_S (14u * 86400u)                        /* a price older than this does not count as the cheapest */
 #define LISTED 60u
 #define FILE_MARK 0x46554C32u
 
@@ -138,7 +137,7 @@ static void list_save(void)
 
 static void list_load(void)
 {
-  static const struct { const char *cc, *region; } ALL[] = { { "FR", "" }, { "AT", "" }, { "DE", "" }, { "AU", "Western Australia" }, { "AU", "Queensland" }, { "AU", "South Australia" } };
+  static const struct { const char *cc, *region; } ALL[] = { { "FR", "" }, { "IT", "" }, { "AT", "" }, { "DE", "" }, { "AU", "Western Australia" }, { "AU", "Queensland" }, { "AU", "South Australia" } };
   char path[340];
   u32 n = 0, i;
   head h;
@@ -294,7 +293,7 @@ static int into_buf(void *ctx, const u8 *p, u32 n) { sb_add(ctx, p, n); return (
 
 static int g_refused;                                 /* the last answer was that the key is wrong */
 
-int fuel_get(const char *host, const char *path, const char *header, st_buf *b, char *err, u32 errcap)
+static int ask(const char *host, const char *path, const char *header, const char *body, st_buf *b, char *err, u32 errcap)
 {
   st_buf url;
   st_sink s;
@@ -304,7 +303,7 @@ int fuel_get(const char *host, const char *path, const char *header, st_buf *b, 
   if (g_server) { sb_str(&url, g_server); sb_str(&url, "/"); sb_str(&url, host); } else { sb_str(&url, "https://"); sb_str(&url, host); }
   sb_str(&url, path);
   memset(&s, 0, sizeof s);
-  s.data = into_buf; s.ctx = b; s.max = ANSWER_MAX; s.header = header;
+  s.data = into_buf; s.ctx = b; s.max = ANSWER_MAX; s.header = header; s.body = body;
   http_background(stopped);
   rc = url.failed ? -1 : http_get(url.p, &s, err, errcap);
   if (!rc && (b->failed || !b->len)) { rc = -1; st_copy(err, errcap, "The answer was not complete."); }
@@ -317,6 +316,9 @@ int fuel_get(const char *host, const char *path, const char *header, st_buf *b, 
   else pl_log("%s: %u bytes in %u ms", host, s.got, pl_ticks() - t);
   return rc;
 }
+
+int fuel_get(const char *host, const char *path, const char *header, st_buf *b, char *err, u32 errcap) { return ask(host, path, header, 0, b, err, errcap); }
+int fuel_post(const char *host, const char *path, const char *body, st_buf *b, char *err, u32 errcap) { return ask(host, path, 0, body, b, err, errcap); }
 
 static void job(void)
 {
@@ -369,7 +371,7 @@ static int due(void)
   if (!fits() || (int)age < -600) return 1;           /* none, or the clock has been put back */
   if (g_got != choose(0)) return 1;                   /* another country, or a key has come */
   if (geo_metres(g_from_lat, g_from_lon, g_lat, g_lon, 0, 0) > MOVED_M) return 1;
-  if (st_eq(g_got->id, "fr") && g_got_radius != radius()) return 1;
+  if ((st_eq(g_got->id, "fr") || st_eq(g_got->id, "it")) && g_got_radius != radius()) return 1;
   return age >= g_got->fresh;
 }
 

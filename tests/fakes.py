@@ -1,8 +1,10 @@
 """fakes.py - answers in the form the real sources give them (France, Austria, Germany, FuelWatch and OpenStreetMap as they came on
 2026-12-26; Queensland as its users describe it, as it cannot be asked without a key)"""
+import math
 import time
 
 OSM, FR, AT, DE = "overpass-api.de", "data.economie.gouv.fr", "api.e-control.at", "creativecommons.tankerkoenig.de"
+IT = "carburanti.mise.gov.it"
 WA, QLD = "www.fuelwatch.wa.gov.au", "fppdirectapi-prod.fuelpricesqld.com.au"
 
 
@@ -51,6 +53,16 @@ def qld(sites, prices):
 
 def germany(rows, diesel=1.5):
     return {"ok": True, "status": "ok", "stations": [{"id": "x%d" % i, "name": n, "brand": n, "street": "Weg", "houseNumber": "1", "place": "Berlin", "lat": a, "lng": o, "dist": 1, "diesel": diesel, "e5": e5, "e10": e10, "isOpen": up} for i, (n, a, o, e5, e10, up) in enumerate(rows)]}
+
+
+def italy(rows):
+    """rows: (id, brand, name, lat, lon, [(fuel, price, self)], age); as the real one came on 2026-12-30: only a POST, and nothing farther than 10 km"""
+    def answer(path, q):
+        if "points" not in q or len(q["points"]) != 1: return {"success": False}
+        p, r = q["points"][0], min(q["radius"], 10)
+        near = [x for x in rows if (((x[3] - p["lat"]) * 111.2) ** 2 + ((x[4] - p["lng"]) * 111.2 * math.cos(math.radians(p["lat"]))) ** 2) ** 0.5 <= r]
+        return {"success": True, "center": p, "results": [{"id": i, "name": n, "fuels": [{"id": 1, "price": v, "name": k, "fuelId": 1, "isSelf": s} for k, v, s in fuels], "location": {"lat": a, "lng": o}, "insertDate": iso(age), "address": None, "brand": b, "distance": "1.0"} for i, b, n, a, o, fuels, age in near]}
+    return answer
 
 
 def austria(rows, fuel="SUP"):

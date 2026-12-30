@@ -20,6 +20,7 @@ void places_tidy(void);                               /* gives the memory back w
 /* ---- sources.c: who knows the prices where, and what their answers mean ------------------------------- */
 #define NOWHERE 999999999                             /* a position that is not known */
 #define STATIONS_MAX 400
+#define STALE_S (14u * 86400u)                        /* a price older than this does not count as the cheapest */
 enum { OPEN_UNKNOWN, OPEN_NOW, CLOSED_NOW };
 enum { PREMIUM_UNKNOWN, PREMIUM_YES };                /* whether it has the fuel looked for: premium petrol, or diesel */
 enum { LOOK_PETROL, LOOK_CHARGE, LOOK_DIESEL };       /* the numbers are in stations.dat */
@@ -47,6 +48,7 @@ u32 iso_time(const char *s);                          /* "2026-12-22T06:01:37+00
 
 /* ---- fuel.c ------------------------------------------------------------------------------------------ */
 int fuel_get(const char *url_host, const char *path, const char *header, st_buf *b, char *err, u32 errcap);      /* for sources.c */
+int fuel_post(const char *url_host, const char *path, const char *body, st_buf *b, char *err, u32 errcap);      /* the same, asked with a JSON text */
 void fuel_start(const char *test_server);
 void fuel_shown(void);                                /* the screen has just asked: somebody is looking */
 void fuel_state_json(st_buf *b);

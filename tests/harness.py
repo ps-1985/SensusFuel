@@ -49,9 +49,11 @@ class Sources:
 
             def log_message(self, *a): pass
 
-            def do_GET(self):
+            def do_POST(self): self.do_GET(self.rfile.read(int(self.headers["Content-Length"])))
+
+            def do_GET(self, sent=None):
                 path, _, q = self.path.partition("?")
-                q = dict(urllib.parse.parse_qsl(q, keep_blank_values=True))
+                q = dict(urllib.parse.parse_qsl(q, keep_blank_values=True)) if sent is None else json.loads(sent)
                 host = path.split("/")[1]
                 me.asked.append((path, q, dict(self.headers)))
                 a = me.answer.get(host)

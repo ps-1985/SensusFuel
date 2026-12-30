@@ -28,7 +28,7 @@ Item {
     property int tries: 0
     property string toast: ""
 
-    property string version_: "0.1.4"             // as in app.conf; the service may still be the one of before an update
+    property string version_: "0.1.5"             // as in app.conf; the service may still be the one of before an update
     property bool old_: st !== null && st.version !== version_
 
     property bool charging: st !== null && st.settings.mode === "charge"
