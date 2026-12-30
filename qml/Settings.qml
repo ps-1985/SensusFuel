@@ -10,6 +10,13 @@ Item {
             id: col
             x: 24; width: parent.width - 48; spacing: 12
             Choice { key: "radius"; title: "Look for the cheapest within"; values: ["5", "10", "25"]; names: app.miles ? ["3 miles", "6 miles", "16 miles"] : ["5 km", "10 km", "25 km"] }
+            Item {
+                width: parent.width; height: 72
+                T { x: 4; y: 8; width: parent.width - 180; text: "Favourite brand: " + (app.st ? app.st.brand : "") }
+                T { x: 4; y: 42; width: parent.width - 180; kind: "small"; text: "In Italy, where the brands are known" }
+                Btn { objectName: "brand"; anchors.right: parent.right; label: "Change"; onClicked: app.page = "brands" }
+            }
+            Tick { objectName: "brandonly"; width: parent.width; height: 60; label: "Show only my favourite brand"; on: app.st !== null && app.st.brand_only; onClicked: app.send("brandonly?on=" + (on ? 0 : 1)) }
             Choice { key: "unit"; title: "Distance"; values: ["auto", "km", "mi"]; names: ["As the car", "km", "miles"] }
             Stepper { key: "use"; title: "Your car uses"; unit: "L/100 km"; own: app.st && app.st.car_use ? app.st.car_use / 10 : 8; note: !app.st || !auto_ ? "Set by you" : app.st.car_use ? "From the trip computer" : "The car does not say"; values: ["4", "4.5", "5", "5.5", "6", "6.5", "7", "7.5", "8", "8.5", "9", "9.5", "10", "10.5", "11", "11.5", "12", "12.5", "13", "13.5", "14", "14.5", "15", "15.5", "16", "16.5", "17", "17.5", "18", "18.5", "19", "19.5", "20"] }
             Btn { visible: app.st !== null && app.st.settings.use !== "auto"; objectName: "use:auto"; label: app.st && app.st.car_use ? "Take it from the car: " + (app.st.car_use / 10) + " L/100 km" : "Take it from the car"; onClicked: app.send("set?key=use&value=auto") }

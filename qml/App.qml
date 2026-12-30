@@ -21,19 +21,20 @@ Item {
     property int stamp: 0
     property double now: 0
     property int silent: 0                        // how often the service did not answer
-    property string page: ""                      // "" the stations; search, settings, key
+    property string page: ""                      // "" the stations; search, settings, key, brands
     property string keyFor: ""                    // whose key is asked for
     property string keyBack: ""                   // the page to go back to from there
     property bool refreshing: false
     property int tries: 0
     property string toast: ""
 
-    property string version_: "0.1.5"             // as in app.conf; the service may still be the one of before an update
+    property string version_: "0.2.0-it"          // as in app.conf; the service may still be the one of before an update
     property bool old_: st !== null && st.version !== version_
 
     property bool charging: st !== null && st.settings.mode === "charge"
     property bool diesel: st !== null && !charging && st.settings.grade === "diesel"
     property bool priced: got !== null && got.priced
+    property bool oneBrand: got !== null && got.one_brand && st !== null      // only the favourite brand is shown
     property bool aki: got !== null && got.aki
     property bool ready_: st !== null && st.online && st.known && got !== null && got.loaded
     property bool miles: st !== null && (st.settings.unit === "mi" || (st.settings.unit === "auto" && st.miles))
@@ -67,7 +68,7 @@ Item {
         if (!priced && keyWrong()) return "The key was not accepted. Tap to change it."
         if (!priced) return st && st.error !== "" ? "The price service cannot be reached. Showing the nearest." : "No open price data for this area. Showing the nearest."
         if (got.no98) return "98 is not reported here. Showing 95."
-        return cheap === null ? "No current price within " + reach() : ""
+        return cheap === null ? "No current price " + (oneBrand ? "at " + st.brand + " " : "") + "within " + reach() : ""
     }
     function keyWrong() { return st !== null && !old_ && st.key_here !== "" && st.error.indexOf("accept") >= 0 }
     function keyWanted() { return st !== null && !old_ && st.key_here !== "" && !charging && ((got !== null && got.lacking !== "") || keyWrong()) }
@@ -142,7 +143,7 @@ Item {
     // ---- the screens
 
     Loader { anchors.fill: parent; visible: app.page === ""; source: !app.st ? "" : !app.ready_ ? "Welcome.qml" : app.tile ? "Half.qml" : "Full.qml" }
-    Loader { anchors.fill: parent; source: app.page === "search" ? "Search.qml" : app.page === "settings" ? "Settings.qml" : app.page === "key" ? "Key.qml" : "" }
+    Loader { anchors.fill: parent; source: app.page === "search" ? "Search.qml" : app.page === "settings" ? "Settings.qml" : app.page === "key" ? "Key.qml" : app.page === "brands" ? "Brands.qml" : "" }
 
     Loader { anchors.fill: parent; source: app.chosen && app.page === "" ? "Go.qml" : "" }
 

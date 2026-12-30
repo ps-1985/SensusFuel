@@ -12,13 +12,13 @@ Item {
         visible: app.priced
         s: app.cheap; kind: p.same ? "both" : app.cheap ? "cheap" : "none"
         label: p.same ? "CHEAPEST AND NEAREST" : "CHEAPEST"
-        empty: "No current price within " + app.reach() + ". Choose a wider area in Settings."
+        empty: "No current price " + (app.oneBrand ? "at " + app.st.brand + " " : "") + "within " + app.reach() + ". Choose a wider area in Settings."
     }
     Pick {
         objectName: "nearest"; height: parent.height; visible: !p.same
         x: app.priced ? p.half + 14 : 0; width: app.priced || p.confirmed ? p.half : parent.width
         s: app.near; kind: app.near ? "near" : "none"; label: "NEAREST"
-        empty: app.charging ? "No charger found around here." : "No station found around here."
+        empty: app.charging ? "No charger found around here." : app.oneBrand ? "No " + app.st.brand + " found around here." : "No station found around here."
     }
     Pick {
         objectName: "confirmed"; height: parent.height; visible: !app.priced && p.confirmed

@@ -19,7 +19,7 @@ void places_tidy(void);                               /* gives the memory back w
 
 /* ---- sources.c: who knows the prices where, and what their answers mean ------------------------------- */
 #define NOWHERE 999999999                             /* a position that is not known */
-#define STATIONS_MAX 400
+#define STATIONS_MAX 600
 #define STALE_S (14u * 86400u)                        /* a price older than this does not count as the cheapest */
 enum { OPEN_UNKNOWN, OPEN_NOW, CLOSED_NOW };
 enum { PREMIUM_UNKNOWN, PREMIUM_YES };                /* whether it has the fuel looked for: premium petrol, or diesel */
@@ -29,21 +29,22 @@ typedef struct {
   int lat, lon;                                       /* millionths of a degree */
   u32 p95, p98;                                       /* thousandths of the currency for a litre; 0: not known. Looking for diesel: ordinary and premium diesel */
   u32 w95, w98;                                       /* when each was reported; 0: the source gives only current ones */
-  u8 open, premium;
+  u8 open, premium, branded;                          /* branded: the name is that of a brand */
   char name[52], addr[84], info[44];
 } station;
-typedef struct { station *s; u32 n; int lat, lon; } stations;      /* lat, lon: the middle; the nearest are kept when there are too many */
+typedef struct { station *s; u32 n; int lat, lon; const char *brand; } stations;      /* lat, lon: the middle; the nearest are kept when there are too many, and in Italy those of the favourite brand; 0: none */
 
 typedef struct {
   const char *id, *name, *cc, *region;                /* where it is for; region 0: the whole country */
   const char *host, *currency, *credit;
   const char *key;                                    /* its name in fuel-keys.txt; 0: needs none */
-  u8 has98;
+  u8 has98, brands;                                   /* brands: it says of which brand a station is */
   u32 fresh;                                          /* seconds until it is worth asking again */
 } source;
 extern const source OSM;
 const source *source_for(const char *cc, const char *region);      /* 0: nobody has open prices there */
 int source_fetch(const source *s, const char *key, int look, int north_america, u32 radius_km, stations *out, char *err, u32 errcap);      /* 0 ok */
+int same_brand(const char *a, const char *b);         /* "AgipEni" is "Agip Eni" */
 u32 iso_time(const char *s);                          /* "2026-12-22T06:01:37+00:00" -> seconds since 1970; 0: not a time */
 
 /* ---- fuel.c ------------------------------------------------------------------------------------------ */
@@ -53,9 +54,12 @@ void fuel_start(const char *test_server);
 void fuel_shown(void);                                /* the screen has just asked: somebody is looking */
 void fuel_state_json(st_buf *b);
 void fuel_stations_json(st_buf *b);
+void fuel_brands_json(st_buf *b);                     /* the brands to choose a favourite from */
 /* 0: done, else why not */
 const char *fuel_set(const char *key, const char *value);
 const char *fuel_online(int on);
+const char *fuel_brand(const char *name);             /* the favourite brand */
+const char *fuel_brand_only(int on);                  /* show no others, where the brands are known */
 const char *fuel_place(const char *name, int lat, int lon);      /* thousandths of a degree, as the table has them */
 const char *fuel_go(int lat, int lon);                /* one of the stations, millionths of a degree: to the car's navigation */
 const char *fuel_follow_car(void);

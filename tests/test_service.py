@@ -179,10 +179,31 @@ def italy_():
 
 
 @test
+def brand():
+    B = "Benzina"
+    rows = [(1, "Esso", "Rossi", 45.4650, 9.1900, [(B, 1.7, True)], 3600), (2, "AgipEni", "Verdi", 45.4750, 9.2100, [(B, 1.85, True)], 3600), (3, "Agip Eni", "Neri", 45.4900, 9.2100, [(B, 1.8, True)], 3600),
+            (4, "PompeBianche", "ENI", 45.4660, 9.1950, [(B, 1.75, True)], 3600), (5, "PetrolGamma", "Blu", 45.4670, 9.1950, [(B, 1.76, True)], 3600)]
+    f, u = start({IT: italy(rows), OSM: osm(BRISBANE), WA: wa(WA95, WA98)}, "milan, italy"); g = u.stations(); s = u.get("state")
+    check("as it comes: all brands, and Agip Eni is the favourite", len(g["items"]) == 5 and not g["one_brand"] and (s["brand"], s["brand_only"], s["brands_here"]) == ("Agip Eni", False, True), s)
+    check("names with spaces", {"Agip Eni", "Petrol Gamma"} <= {i["name"] for i in g["items"]}, g["items"])
+    n = len(f.asked); u.post("brandonly", on=1); g = u.stations(lambda g: g["one_brand"]); names = [i["addr"][14:] for i in g["items"]]
+    check("only the favourite, however it is written, and none that is only called so", names == ["Neri", "Verdi"], g["items"])
+    check("cheapest, nearest and savings are among those", marked(g, "cheapest")["price"] == 1800 and marked(g, "nearest")["price"] == 1850 == marked(g, "base")["price"], g["items"])
+    check("that asks for nothing new", len(f.asked) == n)
+    b = u.get("brands")["brands"]; check("brands to choose from: the large ones, then those around", b[0] == {"name": "Agip Eni", "n": 2} and {"name": "Tamoil", "n": 0} in b and b[-1] == {"name": "Petrol Gamma", "n": 1} and all(x["name"] != "ENI" for x in b), b)
+    u.post("brand", name="Tamoil"); g = u.stations(lambda g: g["one_brand"] and not g["items"]); check("a brand that is not around: nothing", g["one_brand"] and not g["items"], g["items"])
+    check("nonsense is refused", not any(u.post("brand", name=v)["ok"] for v in ("", " - ", "x" * 60, "a\nb")) and u.get("state")["brand"] == "Tamoil")
+    u.post("brand", name="Petrol Gamma"); u.kill(); u.start(); s = u.get("state"); g = u.stations(); check("both are kept", (s["brand"], s["brand_only"]) == ("Petrol Gamma", True) and [i["name"] for i in g["items"]] == ["Petrol Gamma"], (s, g["items"]))
+    u.place("perth, australia"); g = u.stations(lambda g: g["currency"] == "AUD"); check("elsewhere it does nothing", len(g["items"]) == 3 and not g["one_brand"] and not u.get("state")["brands_here"], g["items"])
+    many = [(i, "Esso", "N%d" % i, 45.46 + 0.08 * (i / 900), 9.19, [(B, 1.6, True)], 3600) for i in range(1, 901)] + [(1000 + i, "AgipEni", "E%d" % i, 45.545, 9.19 + i / 1000, [(B, 1.9, True)], 3600) for i in range(20)]
+    f.answer[IT] = italy(many); u.post("brand", name="Agip Eni"); u.place("milan, italy"); g = u.stations(lambda g: g["one_brand"] and len(g["items"]) > 2); check("a full list keeps every one of the favourite, though dear and far", len(g["items"]) == 20, len(g["items"])); u.end()
+
+
+@test
 def rome():
-    many = [(i, "Esso", "N%d" % i, 41.90 + 0.08 * (i / 600), 12.49, [("Benzina", 1.9 + (i % 50) / 1000, True)], 3600) for i in range(1, 601)]
-    many[570] = (571, "Q8", "Best", *many[570][3:5], [("Benzina", 1.7, True)], 3600)
-    many[590] = (591, "Q8", "Old", *many[590][3:5], [("Benzina", 1.5, True)], 40 * 86400)
+    many = [(i, "Esso", "N%d" % i, 41.90 + 0.08 * (i / 900), 12.49, [("Benzina", 1.9 + (i % 50) / 1000, True)], 3600) for i in range(1, 901)]
+    many[870] = (871, "Q8", "Best", *many[870][3:5], [("Benzina", 1.7, True)], 3600)
+    many[890] = (891, "Q8", "Old", *many[890][3:5], [("Benzina", 1.5, True)], 40 * 86400)
     f, u = start({IT: italy(many)}, "vatican city"); g = u.stations()
     check("in the Vatican too, and the cheapest is kept when there are more than fit", g["priced"] and marked(g, "cheapest")["addr"] == "Self-service, Best" and marked(g, "cheapest")["price"] == 1700, marked(g, "cheapest"))
     check("and the nearest", marked(g, "nearest")["name"] == "Esso" and marked(g, "nearest")["m"] == min(i["m"] for i in g["items"]), marked(g, "nearest"))

@@ -10,7 +10,7 @@
 #define ANSWER_MAX (3u << 20)
 #define MOVED_M 5000                                  /* so far from where it was asked for, the stations are asked for anew */
 #define LISTED 60u
-#define FILE_MARK 0x46554C32u
+#define FILE_MARK 0x46554C33u
 
 static struct { const char *key, *allowed; char value[8]; } g_set[] = {
   { "mode", "fuel charge ", "fuel" }, { "grade", "95 98 diesel ", "95" }, { "radius", "5 10 25 ", "10" }, { "sort", "price near ", "price" }, { "unit", "auto km mi ", "auto" }, 
@@ -24,6 +24,8 @@ static int g_told_lat = NOWHERE, g_told_lon = NOWHERE;      /* where the screen'
 static int g_named_lat = NOWHERE, g_named_lon = NOWHERE;
 static char g_name[72], g_sub[96], g_cc[3], g_region[60];
 static const char *g_server;
+static char g_brand[40] = "Agip Eni";                 /* the favourite */
+static int g_brand_only;                              /* no others are shown */
 
 static station g_list[STATIONS_MAX], g_new[STATIONS_MAX];
 static u32 g_count, g_at, g_stamp = 1, g_tries, g_got_radius;
@@ -69,6 +71,7 @@ static void save(void)
   sb_fmt(&b, "{\"online\":%s,\"asked\":%s,\"car\":%s", g_online ? "true" : "false", g_asked ? "true" : "false", g_car ? "true" : "false");
   if (!g_car) { sb_fmt(&b, ",\"lat\":%d,\"lon\":%d,\"name\":", g_lat, g_lon); sb_json(&b, g_name); }
   for (i = 0; i < SETS; i++) sb_fmt(&b, ",\"%s\":\"%s\"", g_set[i].key, g_set[i].value);
+  sb_fmt(&b, ",\"brand_only\":%s,\"brand\":", g_brand_only ? "true" : "false"); sb_json(&b, g_brand);
   sb_str(&b, "}\n");
   st_fmt(path, sizeof path, "%s\\settings.json", g_data);
   if (b.failed || pl_write_all(path, b.p, b.len)) pl_log("the settings could not be saved");
@@ -107,6 +110,8 @@ static void load(void)
   if (!t) return;
   if ((o = js_parse(t, n, &a)) != 0) {
     g_online = js_bool(o, "online", 0); g_asked = js_bool(o, "asked", 0); g_car = js_bool(o, "car", 1);
+    g_brand_only = js_bool(o, "brand_only", 0);
+    if (js_str(o, "brand", "")[0]) st_copy(g_brand, sizeof g_brand, js_str(o, "brand", ""));
     for (i = 0; i < SETS; i++) { const char *v = js_str(o, g_set[i].key, ""); if (allowed(g_set[i].allowed, v)) st_copy(g_set[i].value, sizeof g_set[i].value, v); }
     if (!g_car) {
       int lat = (int)js_real(o, "lat", NOWHERE), lon = (int)js_real(o, "lon", NOWHERE);
@@ -323,7 +328,7 @@ int fuel_post(const char *host, const char *path, const char *body, st_buf *b, c
 static void job(void)
 {
   static const u32 WAIT[5] = { 10000, 30000, 60000, 120000, 300000 };
-  char err[260] = "", key[72] = "";
+  char err[260] = "", key[72] = "", brand[sizeof g_brand];
   const source *s;
   stations out;
   int rc, what, na, prices = 0;
@@ -331,7 +336,8 @@ static void job(void)
   pl_lock();
   s = choose(0); what = look(); na = north_america(); r = radius();
   if (key_of(s)) st_copy(key, sizeof key, key_of(s));
-  out.s = g_new; out.n = 0; out.lat = g_lat; out.lon = g_lon;
+  st_copy(brand, sizeof brand, g_brand);
+  out.s = g_new; out.n = 0; out.lat = g_lat; out.lon = g_lon; out.brand = brand;
   g_busy = 1; g_force = 0;
   pl_unlock();
   g_refused = 0;
@@ -518,6 +524,53 @@ const char *fuel_go(int lat, int lon)
 
 const char *fuel_refresh(void) { if (!g_online) return "The app may not go online."; pl_lock(); g_force = 1; g_wait_ms = 0; pl_unlock(); return 0; }
 
+/* ---- the favourite brand ------------------------------------------------------------------------ */
+
+static const char *const BRANDS[] = { "Agip Eni", "Api-Ip", "Q8", "Esso", "Tamoil", "Shell", "Europam", "Retitalia" };      /* Italy's largest: to be chosen also where none is near */
+
+static int brands_here(void) { const source *s = charge() ? 0 : source_for(g_cc, g_region); return s && s->brands; }
+
+const char *fuel_brand(const char *name)
+{
+  u32 i;
+  for (i = 0; name[i]; i++) if ((u8)name[i] < ' ') return "That is not a brand.";
+  if (!i || i >= sizeof g_brand || same_brand(name, "")) return "That is not a brand.";
+  pl_lock();
+  if (!same_brand(name, g_brand) && brands_here() && g_online) { g_force = 1; again(); }      /* some of it may have been left out of a full list */
+  st_copy(g_brand, sizeof g_brand, name);
+  save(); changed();
+  pl_unlock();
+  return 0;
+}
+
+const char *fuel_brand_only(int on) { pl_lock(); g_brand_only = on; save(); changed(); pl_unlock(); return 0; }
+
+/* the large ones first, then what else there is around, the most frequent first; "n": how many are in the list */
+void fuel_brands_json(st_buf *b)
+{
+  static struct { const char *name; u32 n; } l[STATIONS_MAX + sizeof BRANDS / sizeof BRANDS[0]];
+  const u32 fixed = sizeof BRANDS / sizeof BRANDS[0];
+  u32 i, j, n;
+  pl_lock();
+  for (n = 0; n < fixed; n++) { l[n].name = BRANDS[n]; l[n].n = 0; }
+  for (i = 0; g_got && g_got->brands && i < g_count; i++) {
+    if (!g_list[i].branded) continue;
+    for (j = 0; j < n && !same_brand(l[j].name, g_list[i].name); j++) {}
+    if (j == n) { l[n].name = g_list[i].name; l[n++].n = 0; }
+    l[j].n++;
+  }
+  for (i = fixed + 1; i < n; i++) {
+    const char *name = l[i].name;
+    u32 c = l[i].n;
+    for (j = i; j > fixed && l[j - 1].n < c; j--) l[j] = l[j - 1];
+    l[j].name = name; l[j].n = c;
+  }
+  sb_str(b, "{\"brands\":[");
+  for (i = 0; i < n && i < 40; i++) { sb_str(b, i ? ",{\"name\":" : "{\"name\":"); sb_json(b, l[i].name); sb_fmt(b, ",\"n\":%u}", l[i].n); }
+  sb_str(b, "]}");
+  pl_unlock();
+}
+
 /* ---- the answers ------------------------------------------------------------------------------- */
 
 void fuel_state_json(st_buf *b)
@@ -528,7 +581,8 @@ void fuel_state_json(st_buf *b)
   sb_json(b, g_error);
   sb_fmt(b, ",\"tries\":%u,\"stamp\":%u,\"settings\":{", g_tries, g_stamp);
   for (i = 0; i < SETS; i++) sb_fmt(b, "%s\"%s\":\"%s\"", i ? "," : "", g_set[i].key, g_set[i].value);
-  sb_fmt(b, "},\"miles\":%s", LINK_LOAD(g_link->units_known) && g_link->speed == 1 ? "true" : "false");
+  sb_fmt(b, "},\"brands_here\":%s,\"brand_only\":%s,\"brand\":", brands_here() ? "true" : "false", g_brand_only ? "true" : "false"); sb_json(b, g_brand);
+  sb_fmt(b, ",\"miles\":%s", LINK_LOAD(g_link->units_known) && g_link->speed == 1 ? "true" : "false");
   i = LINK_LOAD(g_link->nav_seq);
   sb_fmt(b, ",\"nav\":\"%s\"", !i ? "" : LINK_LOAD(g_link->nav_done) != i ? "waiting" : g_link->nav_ok ? "sent" : "refused");
   sb_fmt(b, ",\"car_use\":%u", g_use);
@@ -574,10 +628,11 @@ void fuel_stations_json(st_buf *b)
   const source *lacking = 0;
   int only98 = is(SET_GRADE, "98"), diesel = look() == LOOK_DIESEL, priced, no98, by_price;
   u32 i, j, n = 0, within, now = pl_unix(), out = 0;
-  int near = -1, cheap = -1, sure = -1, base = -1, best = -1;
+  int one_brand, near = -1, cheap = -1, sure = -1, base = -1, best = -1;
   pl_lock();
   choose(&lacking);
   priced = fits() && g_got != &OSM;
+  one_brand = g_brand_only && priced && g_got->brands;      /* never where the brands are not known: nothing would be left */
   no98 = only98 && priced && !g_got->has98;           /* this source does not tell 98: 95 is shown, and said so */
   if (no98 || north_america()) only98 = 0;
   within = radius() * 1000;
@@ -585,6 +640,7 @@ void fuel_stations_json(st_buf *b)
   for (i = 0; fits() && i < g_count; i++) {
     const station *s = &g_list[i];
     ranked k;
+    if (one_brand && !(s->branded && same_brand(s->name, g_brand))) continue;
     k.s = s; k.grade = 95; k.when = s->w95;
     k.price = s->p95;
     if (only98 || (s->p98 && (!k.price || s->p98 < k.price))) { k.price = s->p98; k.grade = 98; k.when = s->w98; }
@@ -606,7 +662,7 @@ void fuel_stations_json(st_buf *b)
     if (best < 0 || fill_cost(&r[i]) < fill_cost(&r[best])) best = (int)i;
     if (cheap < 0 || r[i].price < r[cheap].price || (r[i].price == r[cheap].price && r[i].m < r[cheap].m)) cheap = (int)i;
   }
-  sb_fmt(b, "{\"stamp\":%u,\"at\":%u,\"loaded\":%s,\"priced\":%s,\"no98\":%s,\"diesel\":%s,\"aki\":%s,\"currency\":\"%s\",\"credit\":", g_stamp, g_at, fits() ? "true" : "false", priced ? "true" : "false", no98 ? "true" : "false", diesel ? "true" : "false", north_america() ? "true" : "false", g_got ? g_got->currency : "");
+  sb_fmt(b, "{\"stamp\":%u,\"at\":%u,\"loaded\":%s,\"priced\":%s,\"no98\":%s,\"one_brand\":%s,\"diesel\":%s,\"aki\":%s,\"currency\":\"%s\",\"credit\":", g_stamp, g_at, fits() ? "true" : "false", priced ? "true" : "false", no98 ? "true" : "false", one_brand ? "true" : "false", diesel ? "true" : "false", north_america() ? "true" : "false", g_got ? g_got->currency : "");
   sb_json(b, g_got ? g_got->credit : "");
   sb_str(b, ",\"lacking\":"); sb_json(b, lacking ? lacking->name : "");
   sb_str(b, ",\"key\":"); sb_json(b, lacking ? lacking->key : "");

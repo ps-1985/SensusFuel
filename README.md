@@ -2,7 +2,7 @@
 
 Finds premium petrol or diesel around the car on the Volvo Sensus head unit (IHU, Windows Embedded Compact 7 with Qt 5.1), and marks **the cheapest** and **the nearest**. It also finds chargers.
 
-**0.1.5** adds Italy, not tried in a car yet. **0.1.4** adds diesel, which has not been tried in a car yet. 0.1.2-beta was tested in a car with software 3.2, where sending a station to the built-in navigation works. Not confirmed yet: whether the average consumption really comes from the car. It is also built for software 3.0, but nobody has tried it there.
+**0.2.0-it** adds Italy and, there, a favourite brand; neither has been tried in a car yet. **0.1.4** adds diesel, which has not been tried in a car yet. 0.1.2-beta was tested in a car with software 3.2, where sending a station to the built-in navigation works. Not confirmed yet: whether the average consumption really comes from the car. It is also built for software 3.0, but nobody has tried it there.
 
 > [!CAUTION]
 > Unofficial software can damage the head unit; you use this at your own risk. Do not use it while driving.
@@ -40,7 +40,7 @@ Taken on a PC, with real prices for Perth from FuelWatch. The consumption of 8.4
 | South Australia | the same system as Queensland's | free | no, only against a stand-in |
 | everywhere else | OpenStreetMap | none | yes: stations only, **no prices**, so nothing is called the cheapest |
 
-In Italy the price is the lower of self-service and served, and the app says which. A price below two thirds of what is usual around there is taken for a slip and not shown. HVO diesel is left out, as not every car may have it. The service gives no street, and looks no farther than 10 km: for 25 km the app asks seven times, which covers all within 20 km and most of the rest.
+In Italy the price is the lower of self-service and served, and the app says which. A price below two thirds of what is usual around there is taken for a slip and not shown. HVO diesel is left out, as not every car may have it. **Only one brand:** tick "Only Agip Eni" above the list, or choose another favourite in Settings. The cheapest, the nearest and the best value are then those of that brand. The service gives no street, and looks no farther than 10 km: for 25 km the app asks seven times, which covers all within 20 km and most of the rest.
 
 On the map only some stations say which octanes they sell. The others are shown as "Premium not confirmed" or "Diesel not confirmed".
 

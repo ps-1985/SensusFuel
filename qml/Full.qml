@@ -23,7 +23,11 @@ Item {
     }
     Picks { id: picks; x: 20; y: ask.visible ? 236 : full.note === "" ? 164 : 194; width: parent.width - 40 }
     Verdict { id: worth; objectName: "verdict"; x: 20; y: picks.y + picks.height + 12; width: parent.width - 40; height: 74 }
-    T { id: others; x: 24; y: full.below + 24; kind: "small"; font.bold: true; text: "Within " + app.reach() + " in a straight line" }
+    Tick {
+        objectName: "brandonly"; visible: app.priced && app.st !== null && app.st.brands_here; x: 20; y: full.below + 12; width: parent.width - 356
+        label: app.st ? "Only " + app.st.brand : ""; on: app.st !== null && app.st.brand_only; onClicked: app.send("brandonly?on=" + (on ? 0 : 1))
+    }
+    T { id: others; visible: !app.priced || !app.st || !app.st.brands_here; x: 24; y: full.below + 24; kind: "small"; font.bold: true; text: "Within " + app.reach() + " in a straight line" }
     Bar {
         visible: app.priced; anchors.right: parent.right; anchors.rightMargin: 20; y: full.below + 12; width: 300; high: 50
         names: ["Price", "Distance"]; chosen: full.byPrice ? 0 : 1

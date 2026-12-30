@@ -9,15 +9,15 @@
 #include "app.h"
 #include "platform/platform.h"
 
-const source OSM = { "osm", "OpenStreetMap", "", 0, "overpass-api.de", "", "OpenStreetMap contributors (ODbL)", 0, 1, 43200 };
+const source OSM = { "osm", "OpenStreetMap", "", 0, "overpass-api.de", "", "OpenStreetMap contributors (ODbL)", 0, 1, 0, 43200 };
 static const source PRICED[] = {
-  { "fr", "Prix des carburants", "FR", 0, "data.economie.gouv.fr", "EUR", "Prix des carburants en France, data.economie.gouv.fr (Licence Ouverte)", 0, 1, 900 },
-  { "it", "Osservaprezzi", "IT", 0, "carburanti.mise.gov.it", "EUR", "Osservaprezzi carburanti, MIMIT", 0, 1, 1800 },
-  { "at", "E-Control", "AT", 0, "api.e-control.at", "EUR", "Spritpreisrechner, E-Control", 0, 0, 900 },
-  { "de", "Tankerkoenig", "DE", 0, "creativecommons.tankerkoenig.de", "EUR", "Tankerkoenig.de, MTS-K (CC BY 4.0)", "de", 0, 600 },
-  { "wa", "FuelWatch", "AU", "Western Australia", "www.fuelwatch.wa.gov.au", "AUD", "FuelWatch, Government of Western Australia", 0, 1, 7200 },
-  { "qld", "Fuel Prices QLD", "AU", "Queensland", "fppdirectapi-prod.fuelpricesqld.com.au", "AUD", "Queensland fuel price reporting", "qld", 1, 900 },
-  { "sa", "SA Fuel Pricing", "AU", "South Australia", "fppdirectapi-prod.safuelpricinginformation.com.au", "AUD", "South Australian fuel pricing information", "sa", 1, 900 },
+  { "fr", "Prix des carburants", "FR", 0, "data.economie.gouv.fr", "EUR", "Prix des carburants en France, data.economie.gouv.fr (Licence Ouverte)", 0, 1, 0, 900 },
+  { "it", "Osservaprezzi", "IT", 0, "carburanti.mise.gov.it", "EUR", "Osservaprezzi carburanti, MIMIT", 0, 1, 1, 1800 },
+  { "at", "E-Control", "AT", 0, "api.e-control.at", "EUR", "Spritpreisrechner, E-Control", 0, 0, 0, 900 },
+  { "de", "Tankerkoenig", "DE", 0, "creativecommons.tankerkoenig.de", "EUR", "Tankerkoenig.de, MTS-K (CC BY 4.0)", "de", 0, 0, 600 },
+  { "wa", "FuelWatch", "AU", "Western Australia", "www.fuelwatch.wa.gov.au", "AUD", "FuelWatch, Government of Western Australia", 0, 1, 0, 7200 },
+  { "qld", "Fuel Prices QLD", "AU", "Queensland", "fppdirectapi-prod.fuelpricesqld.com.au", "AUD", "Queensland fuel price reporting", "qld", 1, 0, 900 },
+  { "sa", "SA Fuel Pricing", "AU", "South Australia", "fppdirectapi-prod.safuelpricinginformation.com.au", "AUD", "South Australian fuel pricing information", "sa", 1, 0, 900 },
 };
 
 const source *source_for(const char *cc, const char *region)
@@ -158,10 +158,31 @@ static int italian(const char *name, int diesel)
   return 0;
 }
 
+int same_brand(const char *a, const char *b)
+{
+  for (;; a++, b++) {
+    while (*a && !((u8)*a >= 0x80 || st_isdigit(*a) || (st_lower(*a) >= 'a' && st_lower(*a) <= 'z'))) a++;
+    while (*b && !((u8)*b >= 0x80 || st_isdigit(*b) || (st_lower(*b) >= 'a' && st_lower(*b) <= 'z'))) b++;
+    if (st_lower(*a) != st_lower(*b)) return 0;
+    if (!*a) return 1;
+  }
+}
+
+/* the search writes "AgipEni" and "PetrolGamma": a space before a capital that follows a small letter */
+static void spaced(char *out, u32 cap, const char *s)
+{
+  u32 n = 0;
+  for (; *s && n + 2 < cap; s++) {
+    if (n && *s >= 'A' && *s <= 'Z' && s[-1] >= 'a' && s[-1] <= 'z') out[n++] = ' ';
+    out[n++] = *s;
+  }
+  out[n] = 0;
+}
+
 static u32 lowest(const station *s) { return !s->p95 || (s->p98 && s->p98 < s->p95) ? s->p98 : s->p95; }
 
 /* Rome has more than 600 within 10 km. When the list is full, the dearest one that is not near goes, not the farthest:
- * so neither the nearest nor the cheapest is lost. An old price counts as dear. "far" has the metres to each. */
+ * so neither the nearest nor the cheapest is lost, and none of the favourite brand goes at all. An old price counts as dear. "far" has the metres to each. */
 static void put_cheap(stations *l, const station *s, int *far, u32 now)
 {
   u32 i, worst = STATIONS_MAX, most = 0, v;
@@ -171,7 +192,7 @@ static void put_cheap(stations *l, const station *s, int *far, u32 now)
   for (i = 0; i <= l->n; i++) {
     const station *t = i < l->n ? &l->s[i] : s;
     int m = i < l->n ? far[i] : d;
-    if (m < 5000) continue;
+    if (m < 5000 || (l->brand && t->branded && same_brand(l->brand, t->name))) continue;
     v = lowest(t) + (now > t->w95 && now - t->w95 > STALE_S ? 100000u : 0);
     if (v >= most) { most = v; worst = i; }
   }
@@ -231,8 +252,9 @@ static int italy(const source *s, int diesel, u32 radius_km, stations *out, char
       if (!t.p95 && !t.p98) continue;
       t.w95 = t.w98 = iso_time(js_str(r, "insertDate", ""));
       t.premium = PREMIUM_YES;
-      if (!brand[0] || st_eq(brand, "PompeBianche")) { brand = name; name = ""; }      /* "white pumps": without a brand */
-      st_copy(t.name, sizeof t.name, brand[0] ? brand : "Fuel station");
+      t.branded = brand[0] && !same_brand(brand, "Pompe Bianche") && !same_brand(brand, "Bandiera non selezionata");
+      if (!t.branded && name[0]) { brand = name; name = ""; }      /* "white pumps": without a brand */
+      if (t.branded) spaced(t.name, sizeof t.name, brand); else st_copy(t.name, sizeof t.name, brand[0] ? brand : "Fuel station");
       /* the search leaves the address out. Which of the two ways the price is for matters more: served costs up to 30 cents more */
       if (!t.p98 || !t.p95 || self[1] == self[2]) st_copy(t.addr, sizeof t.addr, self[t.p95 ? 1 : 2] ? "Self-service" : "Served");
       if (name[0]) { if (t.addr[0]) st_cat(t.addr, sizeof t.addr, ", "); st_cat(t.addr, sizeof t.addr, name); }      /* last, as the screen cuts long ones off */
